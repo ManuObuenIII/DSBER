@@ -23,10 +23,43 @@
   </style>
 </head>
 <body>
-  <iframe src="https://34-143-242-183.sslip.io/main"
+  <iframe id="app" src="https://34-143-242-183.sslip.io/main"
           allow="geolocation; camera; microphone; clipboard-write"></iframe>
   <script>
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+    (function () {
+      // The dashboard (in the frame) says after the log-in that this phone may get notifications; the address goes back to it
+      var APP = 'https://34-143-242-183.sslip.io', f = document.getElementById('app');
+      // Notifications on this phone. Already allowed: registers by itself. Not asked yet: a box right after the log-in (a phone only lets a page ask inside a tap).
+      function dsberPush(key, sw, done) {
+        if (!key || !('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification) return;
+        var raw = function () { var b = atob((key + '==='.slice((key.length + 3) % 4)).replace(/-/g, '+').replace(/_/g, '/')), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };
+        var same = function (s) { try { var x = new Uint8Array(s.options.applicationServerKey), y = raw(); return x.length === y.length && x.every(function (v, i) { return v === y[i]; }); } catch (e) { return true; } };
+        var go = function () {
+          navigator.serviceWorker.register(sw).then(function () { return navigator.serviceWorker.ready; }).then(function (r) {
+            return r.pushManager.getSubscription().then(function (s) {
+              if (s && same(s)) return s;
+              return (s ? s.unsubscribe() : Promise.resolve()).then(function () { return r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw() }); });
+            });
+          }).then(function (s) { done(JSON.stringify(s)); }).catch(function (e) { console.warn('push', e); });
+        };
+        if (Notification.permission === 'granted') return go();
+        var phone = window.matchMedia && matchMedia('(pointer:coarse)').matches, later = 0;
+        try { later = Number(localStorage.getItem('dsber_push_later') || 0); } catch (e) {}
+        if (Notification.permission !== 'default' || !phone || Date.now() - later < 86400000 || document.getElementById('pushAsk')) return;
+        var b = document.createElement('div'); b.id = 'pushAsk';
+        b.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:13000;max-width:420px;margin:0 auto;background:#fff;color:#0f172a;border-radius:18px;padding:16px;box-shadow:0 14px 40px rgba(15,23,42,.35);font:500 15px/1.4 system-ui,-apple-system,sans-serif';
+        b.innerHTML = '<b style="font-size:17px">🔔 Turn on notifications</b><div style="margin:4px 0 12px;color:#475569">See new messages right away, even when DSBER is closed.</div><div style="display:flex;gap:10px"><button type="button" style="flex:1;min-height:48px;border:0;border-radius:12px;background:#0d2a5c;color:#fff;font:700 16px system-ui,-apple-system,sans-serif">Turn on</button><button type="button" style="min-height:48px;padding:0 16px;border:1px solid #e2e8f0;border-radius:12px;background:#fff;color:#0f172a;font:600 15px system-ui,-apple-system,sans-serif">Later</button></div>';
+        document.body.appendChild(b);
+        var q = b.querySelectorAll('button');
+        q[0].onclick = function () { var p = Notification.requestPermission(); b.remove(); if (p && p.then) p.then(function (v) { if (v === 'granted') go(); }); };
+        q[1].onclick = function () { b.remove(); try { localStorage.setItem('dsber_push_later', String(Date.now())); } catch (e) {} };
+      }
+      window.addEventListener('message', function (e) {
+        if (e.origin !== APP || e.source !== f.contentWindow || !e.data || e.data.dsber !== 'pushKey') return;
+        dsberPush(String(e.data.key), 'sw.js', function (sub) { f.contentWindow.postMessage({ dsber: 'pushSub', sub: sub }, APP); });
+      });
+    })();
   </script>
 </body>
 </html>
